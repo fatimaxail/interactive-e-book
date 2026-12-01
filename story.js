@@ -83,7 +83,7 @@ const SCRIPT={
   s6c:{w:"narrator",b:"اختارَ {N} صورتَه المفضَّلة، ووضعَها في الصفحةِ أمامَ الأمّ.",g:"اختارَتْ {N} صورتَها المفضَّلة، ووضعَتْها في الصفحةِ أمامَ الأمّ."},
   s6d:{w:"narrator",b:"نظرَتِ الأمُّ إلى الصورة، ثمّ اقتربَتْ حتّى صارَتْ عيناها في مستوى عينيه.",g:"نظرَتِ الأمُّ إلى الصورة، ثمّ اقتربَتْ حتّى صارَتْ عيناها في مستوى عينيها."},
   s6e:{w:"mom",b:"أنا أسمعُكَ يا ابني. احكِ لي عنها.",g:"أنا أسمعُكِ يا ابنتي. احكي لي عنها."},
-  s6f:{w:"narrator",b:"ارتاحَتْ كتفا {N}، وبدأَ يحكي للأمّ عن صورتِه.",g:"ارتاحَتْ كتفا {N}، وبدأَتْ تحكي للأمّ عن صورتِها.",ab:"ارتاحَتْ كتفا بطلِنا، وبدأَ يحكي للأمّ عن صورتِه.",ag:"ارتاحَتْ كتفا بطلتِنا، وبدأَتْ تحكي للأمّ عن صورتِها."},
+  s6f:{w:"narrator",b:"بَدَأَ {N} يَشْعُرُ بِالرَّاحَةِ، وَيَحْكِي لِلْأُمِّ عَنْ صُورَتِهِ.",g:"بَدَأَتْ {N} تَشْعُرُ بِالرَّاحَةِ، وَتَحْكِي لِلْأُمِّ عَنْ صُورَتِهَا.",ab:"بَدَأَ البَطَلُ يَشْعُرُ بِالرَّاحَةِ، وَيَحْكِي لِلْأُمِّ عَنْ صُورَتِهِ.",ag:"بَدَأَتِ البَطَلَةُ تَشْعُرُ بِالرَّاحَةِ، وَتَحْكِي لِلْأُمِّ عَنْ صُورَتِهَا."},
   m6:{w:"narrator",b:"ابتسمَ {N}، وأكملَ حكايتَه بصوتٍ واثق.",g:"ابتسمَتْ {N}، وأكملَتْ حكايتَها بصوتٍ واثق."},
   e01:{w:"narrator",b:"وهكذا اكتملَ الألبومُ بستِّ لحظاتٍ جميلة."},
   e02:{w:"narrator",b:"هذه حكايةُ {N} مع أسرتِه… يومٌ صنعوه معًا بالحبِّ والتقدير.",g:"هذه حكايةُ {N} مع أسرتِها… يومٌ صنعوه معًا بالحبِّ والتقدير.",ab:"هذه حكايةُ بطلِنا مع أسرتِه… يومٌ صنعوه معًا بالحبِّ والتقدير.",ag:"هذه حكايةُ بطلتِنا مع أسرتِها… يومٌ صنعوه معًا بالحبِّ والتقدير."},
@@ -595,8 +595,7 @@ SC[6]={
     await cam(660,640,1.7,900);
     hint(G("افتح الألبوم واختر لحظة أحببتها","افتحي الألبوم واختاري لحظة أحببتِها"));
     await waitTap(660,700,"الألبوم",58);set("album",{open:1});SFX.page();
-    hint(G("اسحب الصورة المفضّلة إلى الصفحة أمام الأمّ","اسحبي الصورة المفضّلة إلى الصفحة أمام الأمّ"));
-    CHOSEN=await waitPick();
+    hint(null);CHOSEN=await albumPick();
   },
   async react(replay){
     hint(null);
@@ -637,16 +636,17 @@ async function runEnding(){
   try{
     endPanel(false);clearEmo();
     set("char",{mood:"happy"});if(R.ents.mom)set("mom",{mood:"happy"});
-    await Promise.all([line("e01"),cam(800,450,1,3000)]);
-    await capture(6);
+    await cam(800,450,1,1200);
+    if(!PHOTOS[6])await pickSixth();
+    await line("e01");
     const e2=line("e02");await albumOverlay("end");await e2;
     endPanel(true);
   }catch(e){if(e!==ABORT)report(e)}
 }
 
 /* ---------------- album overlays, photo pick, viewer ---------------- */
-function slotHTML(k,click){const ph=PHOTOS[k];return `<${click?"button":"div"} class="slot ${ph?"has":""}" data-k="${k}" ${click&&ph?`aria-label="أعد مشاهدة اللحظة ${ar(k)}"`:""}>${ph?ph.svg:ar(k)}</${click?"button":"div"}>`}
-function spreadHTML(click){return `<div class="spread"><div class="page">${[1,2,3,4].map(k=>slotHTML(k,click)).join("")}</div><div class="page">${slotHTML(5,click)}${slotHTML(6,click)}<div class="slot" style="border:0;background:none;grid-column:1/-1"><svg viewBox="-110 -110 220 220" style="width:60%;height:100%">${flowerG(1,[1,2,3,4,5,6].map(k=>ST[k].ev==="correct"))}</svg></div></div></div>`}
+function slotHTML(k,click,pics){const ph=(pics&&pics[k])||PHOTOS[k];return `<${click?"button":"div"} class="slot ${ph?"has":""}" data-k="${k}" ${click&&ph?`aria-label="أعد مشاهدة اللحظة ${ar(k)}"`:""}>${ph?ph.svg:ar(k)}</${click?"button":"div"}>`}
+function spreadHTML(click,pics){return `<div class="spread"><div class="page">${[1,2,3,4].map(k=>slotHTML(k,click,pics)).join("")}</div><div class="page">${slotHTML(5,click,pics)}${slotHTML(6,click,pics)}<div class="slot" style="border:0;background:none;grid-column:1/-1"><svg viewBox="-110 -110 220 220" style="width:60%;height:100%">${flowerG(1,[1,2,3,4,5,6].map(k=>ST[k].ev==="correct"))}</svg></div></div></div>`}
 function closeAlbum(){UIL.querySelectorAll(".albumov").forEach(n=>n.remove())}
 async function albumOverlay(kind){
   closeAlbum();const ov=document.createElement("div");ov.className="albumov";UIL.appendChild(ov);
@@ -660,32 +660,58 @@ async function albumOverlay(kind){
   ov.innerHTML=spreadHTML(true);SFX.page();
   ov.addEventListener("click",e=>{const s=e.target.closest(".slot.has");if(s)viewer(+s.dataset.k)});
 }
-function waitPick(){
-  const my=RUN;
+/* a picture for scene k: the captured photo, or one drawn from the scene's set-up (when the scene was skipped) */
+const THUMBCAM={1:[560,520,1.4],2:[700,600,1.25],3:[1100,520,1.3],4:[620,560,1.3],5:[900,520,1.3]};
+function scenePhoto(k){
+  if(PHOTOS[k])return PHOTOS[k];
+  const sv=snap();let ph=null;
+  try{SC[k].setup();const c=R.ents.char;if(k===1&&c)Object.assign(c,{x:500,flip:false});drawMid();const [x,y,z]=THUMBCAM[k];cam(x,y,z,0);ph=photoSVG()}
+  catch(e){report(e)}finally{restore(sv)}
+  return ph;
+}
+/* the album grows open showing photos 1–5; the child taps the empty 6th slot, picks a scene, and it becomes photo 6 */
+function albumPick(){
+  const my=RUN;const pics={};[1,2,3,4,5].forEach(k=>{const ph=scenePhoto(k);if(ph)pics[k]=ph});const keys=Object.keys(pics);
+  closeAlbum();const ov=document.createElement("div");ov.className="albumov picking grow";
+  ov.innerHTML=spreadHTML(false,Object.assign({},pics,{6:null}));UIL.appendChild(ov);SFX.page();
+  const s6=ov.querySelector('.slot[data-k="6"]');s6.classList.remove("has");s6.innerHTML="+";
+  s6.classList.add("pick6");s6.setAttribute("role","button");s6.setAttribute("tabindex","0");s6.setAttribute("aria-label","مكان الصورة السادسة");
+  hint(G("المسْ مكانَ الصورة السادسة","المسي مكانَ الصورة السادسة"));
   return new Promise(res=>{
-    const keys=[1,2,3,4,5].filter(k=>PHOTOS[k]);if(!keys.length){PHOTOS.tmp=photoSVG();keys.push("tmp")}
-    const tray=document.createElement("div");tray.className="tray";
-    tray.innerHTML=keys.map(k=>`<button class="card" data-k="${k}" aria-label="${k==="tmp"?"صورة":"صورة الإطار "+ar(k)}">${PHOTOS[k].svg}</button>`).join("");UIL.appendChild(tray);
-    const tgt=document.createElement("button");tgt.className="pagetgt";tgt.setAttribute("aria-label","الصفحة أمام الأمّ");
-    place(tgt,660,694,0);const sz=()=>{const p=w2s(0,0);tgt.style.width=(150*p.k)+"px";tgt.style.height=(98*p.k)+"px"};sz();
-    let sel=null,drag=null;
-    const over=(x,y)=>{const r=tgt.getBoundingClientRect();return x>r.left-30&&x<r.right+30&&y>r.top-30&&y<r.bottom+30};
-    const done=k=>{tray.remove();tgt.remove();SFX.good();res(k==="tmp"?"tmp":+k)};
-    tray.addEventListener("pointerdown",ev=>{const c=ev.target.closest(".card");if(!c)return;ev.preventDefault();try{c.setPointerCapture(ev.pointerId)}catch(_){}drag={c,x:ev.clientX,y:ev.clientY,moved:false,g:null}});
-    tray.addEventListener("pointermove",ev=>{if(!drag)return;
-      if(!drag.moved&&Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)>10){drag.moved=true;const r=drag.c.getBoundingClientRect();const g=drag.c.cloneNode(true);g.classList.add("drag");g.style.width=r.width+"px";g.style.height=r.height+"px";document.body.appendChild(g);drag.g=g;drag.w=r.width;drag.h=r.height}
-      if(drag.moved){drag.g.style.left=(ev.clientX-drag.w/2)+"px";drag.g.style.top=(ev.clientY-drag.h/2)+"px";tgt.classList.toggle("armed",over(ev.clientX,ev.clientY))}});
-    const up=ev=>{if(!drag)return;const d=drag;drag=null;
-      if(!d.moved){tray.querySelectorAll(".card").forEach(c=>c.classList.toggle("sel",c===d.c&&sel!==d.c));sel=sel===d.c?null:d.c;tgt.classList.toggle("armed",!!sel);SFX.tap();return}
-      d.g.remove();tgt.classList.remove("armed");if(over(ev.clientX,ev.clientY))done(d.c.dataset.k);else SFX.soft()};
-    tray.addEventListener("pointerup",up);tray.addEventListener("pointercancel",up);
-    tgt.addEventListener("click",()=>{if(sel)done(sel.dataset.k)});
+    let tray=null,fin=false;
+    const openChoices=()=>{
+      if(tray||fin)return;SFX.pop();s6.classList.add("armed");
+      hint(G("اخترْ مشهدًا أحببتَه","اختاري مشهدًا أحببتِه"));
+      tray=document.createElement("div");tray.className="tray choices";
+      tray.innerHTML=keys.map(k=>`<button class="card" data-k="${k}" aria-label="المشهد ${ar(+k)}${TITLES[k]?" — "+esc(TITLES[k]):""}">${pics[k].svg}<span class="cn">${ar(+k)}</span></button>`).join("");
+      UIL.appendChild(tray);
+      tray.addEventListener("click",ev=>{const c=ev.target.closest(".card");if(c)choose(c)});
+      const first=tray.querySelector(".card");if(first)first.focus();
+    };
+    const choose=async c=>{
+      if(fin)return;fin=true;const k=+c.dataset.k,cr=c.getBoundingClientRect(),sr=s6.getBoundingClientRect();
+      PHOTOS[6]=Object.assign({},pics[k],{from:k});SFX.good();
+      /* the chosen picture flies into the 6th slot of the album */
+      const fl=document.createElement("div");fl.className="fly";fl.innerHTML=pics[k].svg;
+      Object.assign(fl.style,{left:cr.left+"px",top:cr.top+"px",width:cr.width+"px",height:cr.height+"px"});document.body.appendChild(fl);
+      tray.remove();hint(null);
+      requestAnimationFrame(()=>{fl.style.transition="transform 650ms cubic-bezier(.65,0,.35,1)";fl.style.transform=`translate(${sr.left-cr.left}px,${sr.top-cr.top}px) scale(${sr.width/cr.width},${sr.height/cr.height})`});
+      try{await wait(680)}catch(e){fl.remove();return}
+      fl.remove();s6.classList.remove("pick6","armed");s6.classList.add("has");s6.innerHTML=PHOTOS[6].svg;
+      renderStrip();const f6=$('.frame[data-k="6"]');if(f6){f6.classList.add("pop");setTimeout(()=>f6.classList.remove("pop"),700)}
+      fx("✨",660,450,8);
+      try{await wait(1500)}catch(e){return}
+      closeAlbum();res(6);
+    };
+    s6.addEventListener("click",openChoices);
+    s6.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openChoices()}});
   }).then(chk(my));
 }
+const waitPick=albumPick, pickSixth=albumPick;
 async function showBig(k){const ph=PHOTOS[k];if(!ph)return;const d=document.createElement("div");d.className="bigphoto";d.innerHTML=ph.svg;UIL.appendChild(d);SFX.pop();await wait(1700);d.remove()}
 function viewer(k){
   const ph=PHOTOS[k];if(!ph)return;
-  $("#ovbox").className="";$("#ovbox").innerHTML=`<div class="viewer"><div class="ph">${ph.svg}</div><div class="vbar"><b>${k===6?"اللحظة السادسة":"اللحظة "+ar(k)}${TITLES[k]?" — "+TITLES[k]:""}</b><button class="btn sm turq" id="vClose">إغلاق</button></div></div>`;
+  $("#ovbox").className="";$("#ovbox").innerHTML=`<div class="viewer"><div class="ph">${ph.svg}</div><div class="vbar"><b>${k===6?"اللحظة السادسة":"اللحظة "+ar(k)}${k===6&&PHOTOS[6].from&&TITLES[PHOTOS[6].from]?" — "+TITLES[PHOTOS[6].from]:TITLES[k]?" — "+TITLES[k]:""}</b><button class="btn sm turq" id="vClose">إغلاق</button></div></div>`;
   $("#ov").hidden=false;SFX.pop();
   setTimeout(()=>$$("#ovbox .actor").forEach(a=>a.classList.add("a-jump")),300);
   $("#vClose").onclick=closeOv;$("#vClose").focus();
@@ -744,7 +770,7 @@ panelEl.addEventListener("click",e=>{
 /* ---------------- end, results, teacher menu ---------------- */
 function endPanel(ready){
   panelEl.style.setProperty("--c","#FF6F61");
-  panelEl.innerHTML=`<div class="coverp enter"><h1>${ready?"اكتمل الألبوم!":"نختم الألبوم…"}</h1><p>${ready?G("المسْ أيّ صورة لتشاهد لحظتها من جديد.","المسي أيّ صورة لتشاهدي لحظتها من جديد."):"تُلتقط اللحظة السادسة الآن."}</p></div>
+  panelEl.innerHTML=`<div class="coverp enter"><h1>${ready?"اكتمل الألبوم!":"نختم الألبوم…"}</h1><p>${ready?G("المسْ أيّ صورة لتشاهد لحظتها من جديد.","المسي أيّ صورة لتشاهدي لحظتها من جديد."):PHOTOS[6]?"ستُّ لحظاتٍ جميلة في ألبومنا.":G("اختر صورتك المفضّلة من الحكاية لتكون اللحظة السادسة.","اختاري صورتكِ المفضّلة من الحكاية لتكون اللحظة السادسة.")}</p></div>
     ${ready?`<div class="row"><button class="btn grape" id="eRes">👩‍🏫 النتيجة</button><button class="btn ghost" id="eAgain">↺ الحكاية من جديد</button><button class="btn coral" id="eNew">تلميذ جديد</button></div><button class="xbtn" id="eX"><span class="hi">✨</span>${ENR.done?G("أجبتَ عن السؤال الإثرائي ✓","أجبتِ عن السؤال الإثرائي ✓"):"سؤال إثرائي (اختياري)"}</button>${CREDITS}`:""}`;
   if(ready){$("#eX").onclick=enrichQ;$("#eRes").onclick=showResult;$("#eAgain").onclick=()=>runFrom(1,false);let armed=false;$("#eNew").onclick=e=>{if(!armed){armed=true;e.currentTarget.textContent="اضغط مرّة أخرى للمسح";return}newStudent()}}
 }
