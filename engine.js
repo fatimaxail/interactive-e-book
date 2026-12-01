@@ -50,24 +50,60 @@ const SFX={
   brush:()=>noise(.2,.06,1500), kiss:()=>tone([[1200,.05,"sine",1800],[900,.06]],.08), step:()=>tone([[180,.05,"triangle"]],.05),
   plane:()=>tone([[220,.9,"sawtooth",330]],.025)
 };
-/* recorded clips (audio/<id>.mp3) take priority; device Arabic voice otherwise */
+/* recorded clips (audio/<id>.mp3) take priority; device Arabic voice otherwise.
+   audio/manifest.json (built by scripts/build-manifest.js) lists the recorded ids, e.g. ["c01","s1a_b","s1a_g"].
+   The path is relative, so it works locally and under https://<user>.github.io/<repo>/ */
+const AUDIO_DIR="audio/";
 const CLIPS=new Set([]);
-/* when recordings are uploaded, audio/manifest.json lists their ids, e.g. ["c01","s1a_b","s1a_g"] */
-fetch("audio/manifest.json").then(r=>r.ok?r.json():[]).then(a=>{if(Array.isArray(a))a.forEach(x=>CLIPS.add(x))}).catch(()=>{});
+const CLIPS_READY=fetch(AUDIO_DIR+"manifest.json",{cache:"no-cache"}).then(r=>r.ok?r.json():[]).then(a=>{if(Array.isArray(a))a.forEach(x=>CLIPS.add(x))}).catch(()=>{});
+/* never let a slow manifest hold the story: give it at most 2 s */
+const clipsReady=()=>Promise.race([CLIPS_READY,new Promise(r=>setTimeout(r,2000))]);
+/* best recording for a line: <id>_b / <id>_g by the hero's gender, then <id>, else null (= device voice) */
+function pickClip(id,girl){if(!id)return null;if(girl===undefined)girl=CHAR.g==="girl";const g=id+(girl?"_g":"_b");return CLIPS.has(g)?g:CLIPS.has(id)?id:null}
+/* scene group of a line id: c=0 (cover/builder), s/h/q/m/l/x + digit = that scene, e=7 (ending), u = shared UI */
+function clipGroup(id){const m=/^([a-z]+?)(\d)/.exec(id);if(!m)return id.startsWith("u_")?"u":null;return m[1]==="c"?0:m[1]==="e"?7:+m[2]}
+/* preload only the next scene's clips (as blobs, so playback starts at once on iPad/iPhone) */
+const CLIPBLOB=new Map(), PRELOADED=new Set();
+function preloadGroup(n){
+  const girl=CHAR.g==="girl",key=n+(girl?"g":"b");if(PRELOADED.has(key))return;PRELOADED.add(key);
+  const ids=Object.keys(typeof SCRIPT!=="undefined"?SCRIPT:{}).filter(id=>clipGroup(id)===n||(n===1&&clipGroup(id)==="u"));
+  ids.map(id=>pickClip(id,girl)).filter(c=>c&&!CLIPBLOB.has(c)).forEach(c=>{
+    CLIPBLOB.set(c,{g:n,url:null});
+    fetch(AUDIO_DIR+c+".mp3").then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{const e=CLIPBLOB.get(c);if(e)e.url=URL.createObjectURL(b)}).catch(()=>CLIPBLOB.delete(c));
+  });
+}
+function onClipGroup(n){
+  if(typeof n!=="number")return;
+  /* free blobs of scenes we've moved past (keep the shared UI clips and whatever is playing) */
+  for(const [c,e] of CLIPBLOB)if(typeof e.g==="number"&&e.g<n-1&&e.url&&VOX.src!==e.url){URL.revokeObjectURL(e.url);CLIPBLOB.delete(c)}
+  for(const k of PRELOADED)if(parseInt(k)<n)PRELOADED.delete(k);
+  if(n<7)preloadGroup(n+1);
+}
 let arVoice=null;
 function pickVoice(){try{const vs=speechSynthesis.getVoices();arVoice=vs.find(v=>/^ar[-_](SA|BH|AE|KW|QA|OM)/i.test(v.lang))||vs.find(v=>/^ar/i.test(v.lang))||null}catch(e){arVoice=null}}
 try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
-let curAudio=null;
-function stopVoice(){try{speechSynthesis.cancel()}catch(e){}if(curAudio){try{curAudio.pause()}catch(e){}curAudio=null}}
+/* one shared <audio> element: iOS lets it play later only if it was started once inside a tap (see unlockAudio) */
+const VOX=new Audio();VOX.preload="auto";VOX.setAttribute("playsinline","");
+let curAudio=null, VSEQ=0;
+function haltVoice(){try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel()}catch(e){}if(curAudio){try{curAudio.pause()}catch(e){}curAudio=null}}
+function stopVoice(){VSEQ++;haltVoice()}
 let curUtt=null; /* keep a reference: iOS drops onend if the utterance is garbage-collected */
 function voice(text,id,pitch=1.05){
   return new Promise(res=>{
     if(S.mute||FAST){res();return}
-    let done=false,guard=0;const fin=()=>{if(done)return;done=true;clearTimeout(guard);res()};
-    /* safety net: never let the story hang if the device voice never reports "end" (iOS / in-app browsers) */
-    const arm=ms=>{guard=setTimeout(()=>{if(PAUSED){arm(1000);return}try{if(curUtt)speechSynthesis.cancel()}catch(e){}fin()},ms)};
+    const me=++VSEQ;haltVoice(); /* a new line always stops the previous clip / speech first */
+    const live=()=>me===VSEQ;
+    let done=false,guard=0,lastPos=-1;const fin=()=>{if(done)return;done=true;clearTimeout(guard);if(curAudio===VOX&&live()){VOX.onended=VOX.onerror=VOX.onloadedmetadata=null;curAudio=null}res()};
+    /* safety net: never let the story hang if the voice never reports "end" (iOS / in-app browsers) */
+    const arm=ms=>{clearTimeout(guard);guard=setTimeout(()=>{
+      if(!live()){fin();return}
+      if(PAUSED){arm(1000);return}
+      if(curAudio===VOX&&!VOX.ended&&VOX.currentTime>lastPos){lastPos=VOX.currentTime;arm(1000);return} /* clip still playing */
+      try{if(curUtt)speechSynthesis.cancel()}catch(e){}if(curAudio===VOX){try{VOX.pause()}catch(e){}curAudio=null}fin()},ms)};
     arm(2500+text.length*140);
     const tts=()=>{
+      if(done||!live())return fin();
+      if(curAudio===VOX){try{VOX.pause()}catch(e){}curAudio=null} /* never clip + device voice together */
       if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){fin();return}
       if(!arVoice)pickVoice();
       try{
@@ -78,17 +114,36 @@ function voice(text,id,pitch=1.05){
         speechSynthesis.speak(u);
       }catch(e){fin()}
     };
-    if(id&&CLIPS.has(id)){fetch("audio/"+id+".mp3").then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{const a=new Audio(URL.createObjectURL(b));curAudio=a;a.onended=fin;a.onerror=tts;a.play().catch(tts)}).catch(tts)}
-    else tts();
+    clipsReady().then(()=>{
+      if(done||!live())return fin();
+      const c=pickClip(id);
+      if(!c){tts();return}
+      const g=clipGroup(c.replace(/_[bg]$/,""));if(typeof g==="number")onClipGroup(g);
+      const b=CLIPBLOB.get(c);
+      try{
+        VOX.onended=()=>{if(live())fin()};
+        VOX.onerror=()=>{if(live())tts()};
+        VOX.onloadedmetadata=()=>{if(live()&&isFinite(VOX.duration))arm(VOX.duration*1000+2500)};
+        VOX.src=(b&&b.url)||AUDIO_DIR+c+".mp3";curAudio=VOX;
+        const p=VOX.play();
+        if(p&&p.catch)p.catch(err=>{if(live()&&!(err&&err.name==="AbortError"))tts()});
+        if(PAUSED)VOX.pause();
+      }catch(e){report(e);tts()}
+    });
   });
 }
-/* iOS/Safari only allow audio + speech after a user gesture: unlock both on the first tap */
-let unlocked=false;
-function unlockAudio(){
+/* iOS/Safari only allow audio + speech after a user gesture: unlock both on the first real tap
+   (touchend / click count as a gesture on iOS; pointerdown does not) */
+let unlocked=false,SILENT=null;
+function silentWav(){const n=800,b=new Uint8Array(44+n),v=new DataView(b.buffer),s=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};
+  s(0,"RIFF");v.setUint32(4,36+n,true);s(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);s(36,"data");v.setUint32(40,n,true);b.fill(128,44);
+  return URL.createObjectURL(new Blob([b],{type:"audio/wav"}))}
+function unlockAudio(ev){
   const c=ac();
-  if(unlocked)return;unlocked=true;
+  if(unlocked||ev.type==="pointerdown")return;unlocked=true;
   try{if(c){const b=c.createBuffer(1,1,22050),src=c.createBufferSource();src.buffer=b;src.connect(c.destination);src.start(0)}}catch(e){}
   try{pickVoice();const u=new SpeechSynthesisUtterance(" ");u.volume=0;u.lang="ar-SA";speechSynthesis.speak(u)}catch(e){}
+  try{if(!curAudio){SILENT=SILENT||silentWav();VOX.src=SILENT;const p=VOX.play();if(p&&p.then)p.then(()=>{if(VOX.src===SILENT)VOX.pause()}).catch(()=>{unlocked=false})}}catch(e){unlocked=false}
 }
 ["pointerdown","touchend","click"].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true}));
 

@@ -113,12 +113,11 @@ const SCRIPT={
 };
 /* ترتيب عرض عبارات المساعدة في كل مشهد (حتى لا تكون العبارة المناسبة في المكان نفسه دائمًا) */
 const HORD={1:"bac",2:"cab",3:"acb",4:"bca",5:"cba",6:"abc"};
-const isGendered=L=>!!(L.v||L.ab||L.ag||(L.g&&L.g!==L.b)||/\{N\}/.test(L.b));
 function lineInfo(id){
   const L=SCRIPT[id],gi=CHAR.g==="girl",raw=(gi?(L.g||L.b):L.b),fb=gi?"بطلتُنا":"بطلُنا";
   const audio=(gi?L.ag:L.ab)||raw.replace(/\{N\}/g,fb);const nm=NAME();
   const text=nm?raw.replace(/\{N\}/g,nm):audio;
-  return{who:L.w,text,audio,clip:isGendered(L)?id+(gi?"_g":"_b"):id};
+  return{who:L.w,text,audio,clip:id}; /* voice() picks <id>_b/_g, then <id>, then the device voice */
 }
 function line(id){const I=lineInfo(id);return say(I.who,I.text,I.clip,I.audio)}
 function vline(id){const I=lineInfo(id);return voice(I.audio,I.clip)}
@@ -755,7 +754,7 @@ panelEl.addEventListener("click",e=>{
   const n=CUR.n,st=ST[n],qa=QS[n](),a=b.dataset.a;SFX.tap();
   if(a==="write"){st.mode="write";renderAsk();focusTA()}
   else if(a==="oral"){st.mode="oral";renderAsk();vline("u_oral")}
-  else if(a==="help"){st.helpOpen=!st.helpOpen;renderAsk();if(st.helpOpen){stopVoice();[...HORD[n]].reduce((p,k)=>p.then(()=>vline("h"+n+k)),vline("u_helpq"))}else stopVoice()}
+  else if(a==="help"){st.helpOpen=!st.helpOpen;renderAsk();if(st.helpOpen){stopVoice();(async()=>{for(const id of ["u_helpq",...[...HORD[n]].map(k=>"h"+n+k)]){const p=vline(id),me=VSEQ;await p;if(VSEQ!==me||!st.helpOpen)break}})()}else stopVoice()}
   else if(a==="pick"){st.picked=+b.dataset.k;renderAsk();stopVoice();vline("u_now");if(st.mode==="write")focusTA()}
   else if(a==="done"){if(st.mode==="write"&&!st.text.trim())return;st.phase="evaluate";st.helpOpen=false;stopVoice();renderAsk()}
   else if(a==="ok"){st.ev="correct";st.phase="done";SFX.good();renderAsk();renderStrip();fx("🌸",CAM.cx,CAM.cy-120/CAM.z,6);vline("u_good");
